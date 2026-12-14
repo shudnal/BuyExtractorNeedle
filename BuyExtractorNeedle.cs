@@ -16,7 +16,7 @@ namespace BuyExtractorNeedle
     {
         public const string pluginID = "shudnal.BuyExtractorNeedle";
         public const string pluginName = "Buy Dvergr Extractor Needle";
-        public const string pluginVersion = "1.1.2";
+        public const string pluginVersion = "1.1.3";
 
         internal const string currencyPocketID = "Azumatt.CurrencyPocket";
         internal static bool currencyPocketInstalled;

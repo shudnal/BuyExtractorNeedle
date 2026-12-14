@@ -1,3 +1,6 @@
+# 1.1.3
+* The purchase prompt now shows how many required items you have, including coins stored in CurrencyPocket.
+
 # 1.1.2
 * Added support for paying with coins stored in CurrencyPocket.
 
