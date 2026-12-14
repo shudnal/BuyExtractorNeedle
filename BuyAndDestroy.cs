@@ -52,6 +52,8 @@ namespace BuyExtractorNeedle
         public string m_description;
         public int m_myIndex = -1;
 
+        private List<PaymentItem> m_hoverPayment;
+
         public static readonly List<BuyAndDestroy> s_allInstances = new List<BuyAndDestroy>();
 
         public static readonly List<string> s_randomBuy = new List<string>
@@ -103,11 +105,38 @@ namespace BuyExtractorNeedle
             if (m_destructible == null && m_wnt == null)
                 return GetHoverName();
 
-            if (string.IsNullOrWhiteSpace(m_description) && !string.IsNullOrWhiteSpace(m_requirements))
-                m_description = GetDescription(m_requirements);
+            if (m_hoverPayment == null && ObjectDB.instance != null)
+            {
+                m_hoverPayment = GetRequirements(m_requirements);
+                m_description = GetDescription(m_hoverPayment);
+            }
 
             string action = string.IsNullOrWhiteSpace(m_description) ? "$piece_itemstand_take" : "$store_buy " + m_description;
-            return Localization.instance.Localize(m_text + "\n[<color=yellow><b>$KEY_Use</b></color>] " + action);
+            string text = m_text + "\n[<color=yellow><b>$KEY_Use</b></color>] " + action;
+            Player player = Player.m_localPlayer;
+            if (player != null && m_hoverPayment != null && m_hoverPayment.Count > 0)
+            {
+                Inventory inventory = player.GetInventory();
+                bool validPocket = TryGetPocketCoins(player, out int pocketCoins);
+
+                text += "\n<color=#888888>";
+                for (int i = 0; i < m_hoverPayment.Count; ++i)
+                {
+                    if (i > 0)
+                        text += ", ";
+
+                    PaymentItem item = m_hoverPayment[i];
+                    string available = !validPocket && item.SharedName == "$item_coins"
+                        ? "?"
+                        : GetAvailableAmount(inventory, item, pocketCoins).ToString();
+                    text += item.SharedName + " " + available + " / " + item.Amount;
+                }
+                if (!validPocket)
+                    text += ", CurrencyPocket: ?";
+                text += "</color>";
+            }
+
+            return Localization.instance.Localize(text);
         }
 
         public string GetHoverName()
@@ -139,11 +168,19 @@ namespace BuyExtractorNeedle
             Inventory inventory = user.GetInventory();
             int pocketCoins = 0;
             if (payment.Count > 0 && !TryGetPocketCoins(user, out pocketCoins))
-                return false;
-
-            if (payment.Count > 0 && payment.Any(item => (long)inventory.CountItems(item.SharedName)
-                + (item.SharedName == "$item_coins" ? pocketCoins : 0) < item.Amount))
             {
+                BuyExtractorNeedle.LogWarning("Purchase cancelled because the CurrencyPocket balance is invalid. No payment was taken.");
+                return false;
+            }
+
+            foreach (PaymentItem item in payment)
+            {
+                long available = GetAvailableAmount(inventory, item, pocketCoins);
+                if (available >= item.Amount)
+                    continue;
+
+                BuyExtractorNeedle.LogInfo("Purchase rejected for player '" + buyerName + "': " + item.PrefabName
+                    + " available " + available + " / " + item.Amount + " required.");
                 PrivateArea.OnObjectDamaged(transform.position, user, false);
                 return true;
             }
@@ -159,6 +196,11 @@ namespace BuyExtractorNeedle
             return true;
         }
 
+        private static long GetAvailableAmount(Inventory inventory, PaymentItem item, int pocketCoins)
+        {
+            return (long)inventory.CountItems(item.SharedName) + (item.SharedName == "$item_coins" ? pocketCoins : 0);
+        }
+
         private static bool TryGetPocketCoins(Humanoid user, out int coins)
         {
             coins = 0;
@@ -168,11 +210,7 @@ namespace BuyExtractorNeedle
 
             // CurrencyPocket parses this value even when RemoveItem is called for a non-coin item.
             // Validate it before any payment is removed, not just before spending pocket coins.
-            if (int.TryParse(value, out coins) && coins >= 0)
-                return true;
-
-            BuyExtractorNeedle.LogWarning("Purchase cancelled because the CurrencyPocket balance is invalid. No payment was taken.");
-            return false;
+            return int.TryParse(value, out coins) && coins >= 0;
         }
 
         public bool UseItem(Humanoid user, ItemDrop.ItemData item)
@@ -312,9 +350,9 @@ namespace BuyExtractorNeedle
             return !string.IsNullOrWhiteSpace(user.name) ? user.name : "Unknown player";
         }
 
-        private static string GetDescription(string requirements)
+        private static string GetDescription(IEnumerable<PaymentItem> payment)
         {
-            return string.Join(", ", GetRequirements(requirements).Select(item => item.SharedName + " x" + item.Amount).ToArray());
+            return string.Join(", ", payment.Select(item => item.SharedName + " x" + item.Amount).ToArray());
         }
 
         private static List<PaymentItem> GetRequirements(string requirements)
@@ -440,6 +478,7 @@ namespace BuyExtractorNeedle
             {
                 item.m_requirements = BuyExtractorNeedle.requirements.Value;
                 item.m_description = "";
+                item.m_hoverPayment = null;
             }
         }
     }
